@@ -1,0 +1,4 @@
+storePassword=CHANGE_ME
+keyPassword=CHANGE_ME
+keyAlias=cargo
+storeFile=/ABSOLUTE/PATH/TO/cargo-upload.jks

@@ -1,0 +1,600 @@
+openapi: 3.1.0
+info:
+  title: CarGo Platform API
+  version: 1.0.0
+  description: |
+    Contract for the Customer, Business and Admin surfaces. Authorization is
+    enforced by PostgreSQL RLS and server RPCs. Provider-specific payment,
+    KYC, GPS and keyless adapters remain deployment requirements.
+servers:
+  - url: https://YOUR_SUPABASE_PROJECT.functions.supabase.co/api
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      security: []
+      summary: Runtime and provider readiness
+      operationId: getHealth
+      responses:
+        '200':
+          description: Service is reachable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthEnvelope'
+  /v1/vehicles:
+    get:
+      summary: List marketplace vehicles visible to the current user
+      operationId: listVehicles
+      responses:
+        '200':
+          description: Tenant-safe vehicle list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Vehicle'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v2/zones:
+    get:
+      summary: List active pickup and drop-off zones
+      operationId: listCargoZones
+      responses:
+        '200':
+          description: Config-driven city zones with GeoJSON boundaries
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v2/vehicles/{vehicleId}/rental-context:
+    get:
+      summary: Get current defects, availability blocks and pricing
+      operationId: getVehicleRentalContext
+      parameters:
+        - name: vehicleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Customer-safe rental context
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Vehicle is not visible
+  /v2/bookings:
+    post:
+      summary: Atomically create an instant, scheduled or multi-day booking
+      operationId: createBookingV2
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [vehicleId, reservationType, startAt, endAt]
+              properties:
+                vehicleId:
+                  type: string
+                  format: uuid
+                reservationType:
+                  $ref: '#/components/schemas/ReservationType'
+                startAt:
+                  type: string
+                  format: date-time
+                endAt:
+                  type: string
+                  format: date-time
+      responses:
+        '201':
+          description: Booking and pickup window created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingEnvelope'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v2/pickup:
+    post:
+      summary: Start the pickup inspection inside the active pickup window
+      operationId: beginPickup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [bookingId]
+              properties:
+                bookingId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Rental is ready for vehicle access
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v2/rentals/start:
+    post:
+      summary: Move PICKUP to ACTIVE and start server billing time
+      operationId: startRentalV2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RentalAction'
+      responses:
+        '200':
+          description: Rental activated
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v2/rentals/extend:
+    post:
+      summary: Extend an active rental if no later booking or block conflicts
+      operationId: extendRentalV2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/RentalAction'
+                - type: object
+                  required: [requestedEndAt]
+                  properties:
+                    requestedEndAt:
+                      type: string
+                      format: date-time
+      responses:
+        '200':
+          description: Extension approved and atomically recorded
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v2/rentals/return:
+    post:
+      summary: Start return only inside an allowed CarGo zone
+      operationId: requestRentalReturn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/RentalAction'
+                - type: object
+                  required: [latitude, longitude]
+                  properties:
+                    latitude:
+                      type: number
+                      minimum: -90
+                      maximum: 90
+                    longitude:
+                      type: number
+                      minimum: -180
+                      maximum: 180
+      responses:
+        '200':
+          description: Return inspection may begin
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/bookings:
+    post:
+      summary: Atomically create or replay a booking
+      operationId: createBooking
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [vehicleId, package, startAt]
+              properties:
+                vehicleId:
+                  type: string
+                  format: uuid
+                package:
+                  $ref: '#/components/schemas/PricingPackage'
+                startAt:
+                  type: string
+                  format: date-time
+      responses:
+        '201':
+          description: Booking created or safely replayed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingEnvelope'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/payment-attempts:
+    post:
+      summary: Create or replay a provider payment attempt
+      operationId: createPaymentAttempt
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [bookingId]
+              properties:
+                bookingId:
+                  type: string
+                  format: uuid
+                paymentMethodId:
+                  type: [string, 'null']
+                  format: uuid
+      responses:
+        '201':
+          description: Payment attempt created or safely replayed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ProviderRequired'
+  /v1/rental-transitions:
+    post:
+      summary: Apply an allowed rental state transition
+      operationId: transitionRental
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [rentalId, target]
+              properties:
+                rentalId:
+                  type: string
+                  format: uuid
+                target:
+                  $ref: '#/components/schemas/RentalStatus'
+      responses:
+        '200':
+          description: Updated rental
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RentalEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/business-applications:
+    post:
+      summary: Submit a rent-a-car application
+      description: |
+        Fails closed until a document verification/encryption provider is
+        configured. Raw tax, IBAN and company documents are not accepted by
+        the generic endpoint.
+      operationId: createBusinessApplication
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ProviderRequired'
+  /vehicle-access:
+    post:
+      summary: Send a server-side lock or unlock command
+      operationId: commandVehicleAccess
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [rentalId, command, latitude, longitude]
+              properties:
+                rentalId:
+                  type: string
+                  format: uuid
+                command:
+                  type: string
+                  enum: [unlock, lock]
+                latitude:
+                  type: number
+                  minimum: -90
+                  maximum: 90
+                  description: Server-validated device location input.
+                longitude:
+                  type: number
+                  minimum: -180
+                  maximum: 180
+                  description: Server-validated device location input.
+      responses:
+        '200':
+          description: Provider command accepted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          description: Vehicle provider connection failed
+        '503':
+          $ref: '#/components/responses/ProviderRequired'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Stable 16–128 character key for a single logical operation.
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+  schemas:
+    ReservationType:
+      type: string
+      enum: [instant, scheduled, multiDay]
+    RentalAction:
+      type: object
+      additionalProperties: false
+      required: [rentalId]
+      properties:
+        rentalId:
+          type: string
+          format: uuid
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+    HealthEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [service, status, providers]
+          properties:
+            service:
+              const: cargo-api
+            status:
+              type: string
+            providers:
+              type: object
+              additionalProperties:
+                type: string
+                enum: [connected, mock, requires_provider]
+    PricingPackage:
+      type: string
+      enum: [oneHour, threeHours, sixHours, twentyFourHours]
+    BookingStatus:
+      type: string
+      enum: [draft, awaitingPayment, confirmed, active, completed, cancelled]
+    RentalStatus:
+      type: string
+      enum:
+        - created
+        - paymentPending
+        - confirmed
+        - vehicleReady
+        - active
+        - returnPending
+        - completed
+        - cancelled
+        - disputed
+    Vehicle:
+      type: object
+      required:
+        - id
+        - business_id
+        - brand
+        - model
+        - trim
+        - model_year
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        business_id:
+          type: string
+          format: uuid
+        brand:
+          type: string
+        model:
+          type: string
+        trim:
+          type: string
+        model_year:
+          type: integer
+        plate:
+          type: string
+        status:
+          type: string
+          enum: [available, reserved, inUse, maintenance, offline, disabled]
+        keyless_available:
+          type: boolean
+    BookingEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/Booking'
+    Booking:
+      type: object
+      required:
+        - id
+        - vehicle_id
+        - status
+        - start_at
+        - end_at
+        - gross_amount_minor
+        - currency_code
+      properties:
+        id:
+          type: string
+          format: uuid
+        vehicle_id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/BookingStatus'
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        gross_amount_minor:
+          type: integer
+          format: int64
+        platform_commission_minor:
+          type: integer
+          format: int64
+        business_net_amount_minor:
+          type: integer
+          format: int64
+        currency_code:
+          type: string
+    PaymentEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [id, booking_id, status, amount_minor, currency_code]
+          properties:
+            id:
+              type: string
+              format: uuid
+            booking_id:
+              type: string
+              format: uuid
+            status:
+              type: string
+              enum: [pending, processing, succeeded, failed, refunded]
+            amount_minor:
+              type: integer
+              format: int64
+            currency_code:
+              type: string
+    RentalEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [id, booking_id, vehicle_id, status]
+          properties:
+            id:
+              type: string
+              format: uuid
+            booking_id:
+              type: string
+              format: uuid
+            vehicle_id:
+              type: string
+              format: uuid
+            status:
+              $ref: '#/components/schemas/RentalStatus'
+  responses:
+    InvalidInput:
+      description: Malformed or unsupported input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Unauthorized:
+      description: Valid session required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Forbidden:
+      description: Role, tenant or verification does not allow the operation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Conflict:
+      description: Availability or state conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    RateLimited:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    ProviderRequired:
+      description: A contracted provider or deployment secret is not configured
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'

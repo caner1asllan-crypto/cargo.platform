@@ -1,0 +1,98 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+.env
+.env.*
+!.env.example
+**/.vercel/
+**/node_modules/
+**/.next/
+*.p12
+*.mobileprovision
+*.pem
+*.key
+*.cer
+*.crt
+**/key.properties
+**/*.jks
+**/*.keystore
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# CarGo local secrets
+.env
+.env.*
+!.env.example
+.vercel/
+build/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Node / Next
+node_modules/
+apps/portal/node_modules/
+apps/portal/.next/
+apps/portal/.env
+apps/portal/.env.local
+
+# macOS
+.DS_Store
+
+# iOS
+ios/Pods/
+ios/.symlinks/
+
+# Extra generated / backup files
+.flutter-plugins-dependencies*
+*.backup
+
+# Accidental duplicate files
+ios/Flutter/Generated 2.xcconfig
+ios/Flutter/flutter_export_environment 2.sh
+apps/portal/src/app/globals 2.css
+
+# Accidental duplicate files
+ios/Flutter/Generated 2.xcconfig
+ios/Flutter/flutter_export_environment 2.sh
+apps/portal/src/app/globals 2.css
